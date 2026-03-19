@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>M&A Deal Manager — Dashboard</title>
+
+  <!-- Tesseract.js OCR -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <!-- Firebase SDK -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+    import {
+      getFirestore, collection, addDoc, getDocs, updateDoc, deleteDoc, doc, onSnapshot, query, orderBy
+    } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+
+    // ──────────────────────────────────────────────
+    //  🔥 여기에 본인의 Firebase 설정값을 입력하세요
+    // ──────────────────────────────────────────────
+    const firebaseConfig = {
+      apiKey:            "YOUR_API_KEY",
+      authDomain:        "YOUR_PROJECT.firebaseapp.com",
+      projectId:         "YOUR_PROJECT_ID",
+      storageBucket:     "YOUR_PROJECT.appspot.com",
+      messagingSenderId: "YOUR_SENDER_ID",
+      appId:             "YOUR_APP_ID"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db  = getFirestore(app);
+
+    // ── 전역 노출 ──
+    window._db         = db;
+    window._fsHelpers  = { collection, addDoc, getDocs, updateDoc, deleteDoc, doc, onSnapshot, query, orderBy };
+    window._firebaseReady = true;
+    document.dispatchEvent(new Event("firebaseReady"));
+  </script>
+
+  <style>
+    /* ═══════════════════════════════════
+       RESET & BASE
+    ═══════════════════════════════════ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:        #0f1117;
+      --surface:   #1a1d2e;
+      --surface2:  #232640;
+      --border:    #2e3157;
+      --accent:    #4f6ef7;
+      --accent2:   #7c3aed;
+      --green:     #10b981;
+      --yellow:    #f59e0b;
+      --red:       #ef4444;
+      --orange:    #f97316;
+      --text:      #e2e8f0;
+      --text-muted:#8892b0;
+      --radius:    12px;
+      --shadow:    0 4px 24px rgba(0,0,0,.45);
+    }
+    html, body { height: 100%; font-family: 'Segoe UI', 'Apple SD Gothic Neo', sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
+
+    /* ═══════════════════════════════════
+       LAYOUT
+    ═══════════════════════════════════ */
+    #app { display: grid; grid-template-rows: 56px 1fr; height: 100vh; }
+
+    /* TOP NAV */
+    #topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 24px;
+      position: sticky; top: 0; z-index: 100;
+    }
+    #topbar .brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; letter-spacing: -.3px; }
+    #topbar .brand span.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
+    #topbar .meta { display: flex; align-items: center; gap: 16px; color: var(--text-muted); font-size: 12px; }
+    #topbar .meta #clock { color: var(--text); font-weight: 600; font-size: 14px; }
+    #firebase-status { font-size: 11px; padding: 3px 10px; border-radius: 20px; font-weight: 600; }
+    #firebase-status.connected { background: rgba(16,185,129,.15); color: var(--green); border: 1px solid rgba(16,185,129,.3); }
+    #firebase-status.disconnected { background: rgba(239,68,68,.15); color: var(--red); border: 1px solid rgba(239,68,68,.3); }
+
+    /* MAIN CONTENT */
+    #main { display: grid; grid-template-columns: 1fr 400px; gap: 0; overflow: hidden; }
+
+    /* COLUMNS */
+    .col { height: calc(100vh - 56px); overflow-y: auto; padding: 20px; }
+    .col::-webkit-scrollbar { width: 5px; }
+    .col::-webkit-scrollbar-track { background: transparent; }
+    .col::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+    #col-projects { border-right: 1px solid var(--border); }
+
+    /* SECTION HEADER */
+    .sec-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .sec-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); }
+    .sec-count { background: var(--surface2); padding: 2px 8px; border-radius: 20px; font-size: 11px; color: var(--accent); font-weight: 700; }
+
+    /* BUTTONS */
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 7px 14px; border-radius: 8px; border: none; cursor: pointer;
+      font-size: 13px; font-weight: 600; transition: all .15s;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: #3b5bdb; }
+    .btn-ghost { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .btn-ghost:hover { background: var(--border); }
+    .btn-danger { background: rgba(239,68,68,.15); color: var(--red); border: 1px solid rgba(239,68,68,.3); }
+    .btn-danger:hover { background: rgba(239,68,68,.25); }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+    .btn-icon { padding: 5px 8px; font-size: 13px; }
+
+    /* ═══════════════════════════════════
+       PROJECT CARDS
+    ═══════════════════════════════════ */
+    .project-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 10px;
+      overflow: hidden;
+      transition: border-color .2s;
+    }
+    .project-card:hover { border-color: var(--accent); }
+    .project-card.open { border-color: var(--accent); }
+
+    .project-header {
+      display: flex; align-items: center; gap: 12px;
+      padding: 14px 16px; cursor: pointer; user-select: none;
+    }
+    .project-header:hover { background: rgba(79,110,247,.06); }
+    .project-status-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .project-info { flex: 1; min-width: 0; }
+    .project-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .project-meta { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .project-badges { display: flex; gap: 6px; flex-shrink: 0; }
+    .badge {
+      font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 20px;
+    }
+    .badge-phase { background: rgba(79,110,247,.2); color: #818cf8; }
+    .badge-todo  { background: rgba(245,158,11,.15); color: var(--yellow); }
+    .project-toggle { color: var(--text-muted); font-size: 16px; transition: transform .25s; }
+    .project-card.open .project-toggle { transform: rotate(180deg); }
+
+    /* TASKS TABLE */
+    .project-body { display: none; padding: 0 16px 16px; }
+    .project-card.open .project-body { display: block; }
+
+    .task-toolbar { display: flex; gap: 8px; margin-bottom: 12px; justify-content: flex-end; }
+
+    .task-table { width: 100%; border-collapse: collapse; }
+    .task-table thead th {
+      background: var(--surface2); color: var(--text-muted);
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px;
+      padding: 8px 12px; text-align: left;
+    }
+    .task-table thead th:first-child { border-radius: 8px 0 0 8px; width: 200px; }
+    .task-table thead th:last-child  { border-radius: 0 8px 8px 0; }
+    .task-table tbody tr { border-bottom: 1px solid var(--border); transition: background .15s; }
+    .task-table tbody tr:last-child { border-bottom: none; }
+    .task-table tbody tr:hover { background: rgba(79,110,247,.04); }
+    .task-table td { padding: 10px 12px; vertical-align: top; }
+    .task-table td:first-child { font-weight: 600; color: var(--accent); font-size: 13px; }
+    .task-table td:last-child { color: var(--text); line-height: 1.5; }
+    .task-actions { display: flex; gap: 4px; justify-content: flex-end; }
+
+    .priority-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; }
+    .p-high   { background: var(--red); }
+    .p-medium { background: var(--yellow); }
+    .p-low    { background: var(--green); }
+
+    /* PROGRESS BAR */
+    .progress-bar { height: 3px; background: var(--border); border-radius: 2px; margin-top: 6px; }
+    .progress-fill { height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .4s; }
+
+    /* ═══════════════════════════════════
+       RIGHT COLUMN — SCHEDULE
+    ═══════════════════════════════════ */
+    #col-schedule { background: var(--surface); }
+
+    .schedule-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 8px;
+      border-left: 3px solid var(--accent);
+      position: relative;
+      transition: border-color .2s;
+    }
+    .schedule-item:hover { border-left-color: var(--accent2); }
+    .schedule-item.urgent { border-left-color: var(--red); }
+    .schedule-item.soon   { border-left-color: var(--yellow); }
+    .schedule-item.done   { opacity: .45; }
+
+    .sch-top { display: flex; align-items: center; justify-content: space-between; }
+    .sch-title { font-weight: 700; font-size: 13px; }
+    .sch-date  { font-size: 11px; color: var(--text-muted); }
+    .sch-project { font-size: 11px; color: var(--accent); margin-top: 3px; }
+    .sch-desc { font-size: 12px; color: var(--text-muted); margin-top: 4px; line-height: 1.5; }
+    .days-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 20px; }
+    .days-urgent { background: rgba(239,68,68,.2); color: var(--red); }
+    .days-soon   { background: rgba(245,158,11,.2); color: var(--yellow); }
+    .days-ok     { background: rgba(16,185,129,.2); color: var(--green); }
+    .days-past   { background: rgba(136,146,176,.15); color: var(--text-muted); }
+
+    /* OCR PASTE ZONE */
+    .ocr-zone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      text-align: center;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all .2s;
+      margin-bottom: 14px;
+      position: relative;
+    }
+    .ocr-zone:hover, .ocr-zone.drag-over { border-color: var(--accent); color: var(--accent); background: rgba(79,110,247,.05); }
+    .ocr-zone .ocr-icon { font-size: 28px; margin-bottom: 6px; }
+    .ocr-zone p { font-size: 12px; line-height: 1.6; }
+    .ocr-progress { display: none; margin-top: 10px; }
+    .ocr-progress-bar { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+    .ocr-progress-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width .3s; width: 0%; }
+    .ocr-msg { font-size: 11px; color: var(--accent); margin-top: 6px; }
+
+    /* ═══════════════════════════════════
+       MODALS
+    ═══════════════════════════════════ */
+    .modal-overlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,.7); z-index: 999;
+      align-items: center; justify-content: center;
+      backdrop-filter: blur(4px);
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 28px 24px;
+      width: 90%; max-width: 620px;
+      max-height: 85vh;
+      display: flex; flex-direction: column;
+      box-shadow: var(--shadow);
+      animation: slideUp .2s ease;
+    }
+    .modal.wide { max-width: 860px; }
+    @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+    .modal-title { font-size: 16px; font-weight: 700; }
+    .modal-close { background: none; border: none; color: var(--text-muted); font-size: 20px; cursor: pointer; line-height: 1; }
+    .modal-close:hover { color: var(--text); }
+    .modal-body { overflow-y: auto; flex: 1; }
+    .modal-body::-webkit-scrollbar { width: 4px; }
+    .modal-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+    .modal-footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+
+    /* FORM */
+    .form-group { margin-bottom: 14px; }
+    .form-label { font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 5px; display: block; }
+    .form-control {
+      width: 100%; background: var(--bg); border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; padding: 9px 12px; font-size: 13px;
+      outline: none; transition: border-color .15s; font-family: inherit;
+    }
+    .form-control:focus { border-color: var(--accent); }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .form-row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+
+    /* SCHEDULE LIST MODAL */
+    .sch-list-item {
+      display: flex; gap: 12px; padding: 12px;
+      border-radius: 10px; border: 1px solid var(--border);
+      margin-bottom: 8px; align-items: flex-start;
+    }
+    .sch-list-item:hover { background: var(--surface2); }
+    .sch-list-left { flex: 1; }
+    .sch-list-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+
+    /* STATS ROW */
+    .stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
+    .stat-card { background: var(--surface2); border-radius: 10px; padding: 12px 14px; text-align: center; }
+    .stat-card .stat-num { font-size: 22px; font-weight: 800; }
+    .stat-card .stat-lbl { font-size: 10px; color: var(--text-muted); margin-top: 2px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+
+    /* TOAST */
+    #toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; }
+    .toast {
+      background: var(--surface2); border: 1px solid var(--border);
+      padding: 10px 18px; border-radius: 10px; font-size: 13px;
+      box-shadow: var(--shadow); animation: toastIn .25s ease;
+      display: flex; align-items: center; gap: 8px;
+    }
+    @keyframes toastIn { from { transform: translateX(60px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+    /* DIVIDER */
+    .divider { height: 1px; background: var(--border); margin: 14px 0; }
+
+    /* EMPTY STATE */
+    .empty-state { text-align: center; padding: 32px 16px; color: var(--text-muted); }
+    .empty-state .empty-icon { font-size: 36px; margin-bottom: 8px; }
+    .empty-state p { font-size: 13px; line-height: 1.6; }
+
+    /* WEEK LABEL */
+    .week-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); margin: 10px 0 6px; padding-left: 4px; }
+
+    /* STATUS COLORS */
+    .s-active   { background: var(--green); }
+    .s-due-dil  { background: var(--accent); }
+    .s-nego     { background: var(--yellow); }
+    .s-loi      { background: var(--orange); }
+    .s-signed   { background: var(--accent2); }
+    .s-closed   { background: var(--text-muted); }
+    .s-hold     { background: var(--red); }
+
+    @media (max-width: 900px) {
+      #main { grid-template-columns: 1fr; }
+      #col-schedule { height: auto; border-top: 1px solid var(--border); }
+      .col { height: auto; }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ── TOP BAR ── -->
+  <header id="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      M&amp;A Deal Manager
+    </div>
+    <div class="meta">
+      <span id="firebase-status" class="disconnected">● DB 연결 중…</span>
+      <span>오늘: <strong id="today-date"></strong></span>
+      <span id="clock"></span>
+    </div>
+  </header>
+
+  <!-- ── MAIN ── -->
+  <div id="main">
+
+    <!-- ════ LEFT: PROJECTS ════ -->
+    <div class="col" id="col-projects">
+
+      <!-- STATS -->
+      <div class="stats-row" id="stats-row">
+        <div class="stat-card"><div class="stat-num" id="stat-total">0</div><div class="stat-lbl">전체 딜</div></div>
+        <div class="stat-card"><div class="stat-num" id="stat-active" style="color:var(--green)">0</div><div class="stat-lbl">진행 중</div></div>
+        <div class="stat-card"><div class="stat-num" id="stat-tasks" style="color:var(--yellow)">0</div><div class="stat-lbl">잔여 태스크</div></div>
+      </div>
+
+      <!-- HEADER -->
+      <div class="sec-header">
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="sec-title">🏢 Deal Projects</span>
+          <span class="sec-count" id="proj-count">0</span>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="openModal('modal-add-project')">＋ 딜 추가</button>
+      </div>
+
+      <!-- PROJECT LIST -->
+      <div id="project-list">
+        <div class="empty-state"><div class="empty-icon">📂</div><p>등록된 딜이 없습니다.<br/>위 버튼으로 새 딜을 추가하세요.</p></div>
+      </div>
+    </div>
+
+    <!-- ════ RIGHT: SCHEDULE ════ -->
+    <div class="col" id="col-schedule">
+
+      <!-- HEADER -->
+      <div class="sec-header">
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="sec-title">📅 Schedule</span>
+          <span class="sec-count" id="sch-count">0</span>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-ghost btn-sm" onclick="openSchListModal()">📋 전체보기</button>
+          <button class="btn btn-primary btn-sm" onclick="openModal('modal-add-schedule')">＋ 일정추가</button>
+        </div>
+      </div>
+
+      <!-- OCR PASTE ZONE -->
+      <div class="ocr-zone" id="ocr-zone" onclick="document.getElementById('ocr-file').click()">
+        <div class="ocr-icon">🗓️</div>
+        <p><strong>구글 캘린더 캡쳐 붙여넣기 (Ctrl+V)</strong><br/>또는 클릭/드래그하여 이미지 업로드<br/><span style="font-size:11px;color:var(--text-muted)">OCR로 일정 자동 인식</span></p>
+        <div class="ocr-progress" id="ocr-progress">
+          <div class="ocr-progress-bar"><div class="ocr-progress-fill" id="ocr-fill"></div></div>
+          <div class="ocr-msg" id="ocr-msg">분석 중…</div>
+        </div>
+      </div>
+      <input type="file" id="ocr-file" accept="image/*" style="display:none" onchange="handleOCRFile(this.files[0])"/>
+
+      <!-- THIS WEEK -->
+      <div class="week-label">📌 이번 주 (7일 이내)</div>
+      <div id="schedule-week"></div>
+
+      <!-- UPCOMING -->
+      <div class="week-label" id="upcoming-label" style="margin-top:14px">📆 이후 일정</div>
+      <div id="schedule-upcoming"></div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     MODAL: ADD / EDIT PROJECT
+═══════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-add-project">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="proj-modal-title">📁 새 딜 추가</span>
+      <button class="modal-close" onclick="closeModal('modal-add-project')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="edit-project-id"/>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">딜 이름 *</label>
+          <input class="form-control" id="p-name" placeholder="예) ABC Corp 인수"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">상대방</label>
+          <input class="form-control" id="p-counterparty" placeholder="매수/매도측 회사명"/>
+        </div>
+      </div>
+      <div class="form-row3">
+        <div class="form-group">
+          <label class="form-label">딜 단계</label>
+          <select class="form-control" id="p-phase">
+            <option>NDA 체결</option>
+            <option>IM 검토</option>
+            <option>LOI 협상</option>
+            <option>Due Diligence</option>
+            <option>SPA 협상</option>
+            <option>Closing 준비</option>
+            <option>Closed</option>
+            <option>Hold</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">딜 규모</label>
+          <input class="form-control" id="p-size" placeholder="예) 500억"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">담당자</label>
+          <input class="form-control" id="p-manager" placeholder="이름"/>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">비고</label>
+        <textarea class="form-control" id="p-note" rows="2" placeholder="추가 메모"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-add-project')">취소</button>
+      <button class="btn btn-primary" onclick="saveProject()">💾 저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     MODAL: ADD / EDIT TASK
+═══════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-add-task">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="task-modal-title">✅ 태스크 추가</span>
+      <button class="modal-close" onclick="closeModal('modal-add-task')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="task-project-id"/>
+      <input type="hidden" id="edit-task-id"/>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">항목명 (Item) *</label>
+          <input class="form-control" id="t-item" placeholder="예) 재무실사"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">우선순위</label>
+          <select class="form-control" id="t-priority">
+            <option value="high">🔴 High</option>
+            <option value="medium" selected>🟡 Medium</option>
+            <option value="low">🟢 Low</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">내용 *</label>
+        <textarea class="form-control" id="t-content" rows="3" placeholder="해야 할 일의 상세 내용을 입력하세요"></textarea>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">담당자</label>
+          <input class="form-control" id="t-assignee" placeholder="담당자명"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">마감일</label>
+          <input class="form-control" type="date" id="t-due"/>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">상태</label>
+        <select class="form-control" id="t-status">
+          <option value="todo">📋 할 일</option>
+          <option value="inprogress">🔄 진행 중</option>
+          <option value="done">✅ 완료</option>
+          <option value="hold">⏸ 보류</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-add-task')">취소</button>
+      <button class="btn btn-primary" onclick="saveTask()">💾 저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     MODAL: ADD / EDIT SCHEDULE
+═══════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-add-schedule">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="sch-modal-title">📅 일정 추가</span>
+      <button class="modal-close" onclick="closeModal('modal-add-schedule')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="edit-sch-id"/>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">일정명 *</label>
+          <input class="form-control" id="s-title" placeholder="예) 킥오프 미팅"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">날짜 *</label>
+          <input class="form-control" type="date" id="s-date"/>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">시간</label>
+          <input class="form-control" type="time" id="s-time"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">관련 딜</label>
+          <select class="form-control" id="s-project">
+            <option value="">— 선택 —</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">상세 내용</label>
+        <textarea class="form-control" id="s-desc" rows="3" placeholder="일정 상세 내용"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">장소 / 링크</label>
+        <input class="form-control" id="s-location" placeholder="회의실 또는 Zoom 링크"/>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-add-schedule')">취소</button>
+      <button class="btn btn-primary" onclick="saveSchedule()">💾 저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     MODAL: OCR RESULT REVIEW
+═══════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-ocr-result">
+  <div class="modal wide">
+    <div class="modal-header">
+      <span class="modal-title">🔍 OCR 인식 결과 — 일정 확인 후 저장</span>
+      <button class="modal-close" onclick="closeModal('modal-ocr-result')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:12px;color:var(--text-muted);margin-bottom:14px">인식된 일정을 확인하고 수정한 후 저장하세요.</p>
+      <div id="ocr-events-list"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-ocr-result')">취소</button>
+      <button class="btn btn-primary" onclick="saveOCREvents()">💾 선택 항목 저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     MODAL: FULL SCHEDULE LIST
+═══════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-sch-list">
+  <div class="modal wide">
+    <div class="modal-header">
+      <span class="modal-title">📋 전체 일정</span>
+      <button class="modal-close" onclick="closeModal('modal-sch-list')">✕</button>
+    </div>
+    <div class="modal-body" id="modal-sch-list-body">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-sch-list')">닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast-container"></div>
+
+<!-- ═══════════════════════════════════════════════
+     MAIN SCRIPT
+═══════════════════════════════════════════════ -->
+<script>
+// ══════════════════════════════════════════
+//   STATE
+// ══════════════════════════════════════════
+let projects  = [];   // { id, name, counterparty, phase, size, manager, note, tasks:[] }
+let schedules = [];   // { id, title, date, time, project, desc, location, done }
+let db, fsH;
+
+// ══════════════════════════════════════════
+//   CLOCK
+// ══════════════════════════════════════════
+(function initClock(){
+  const now = new Date();
+  document.getElementById('today-date').textContent =
+    now.toLocaleDateString('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'short'});
+  setInterval(()=>{
+    const t = new Date();
+    document.getElementById('clock').textContent =
+      t.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  }, 1000);
+})();
+
+// ══════════════════════════════════════════
+//   FIREBASE INIT
+// ══════════════════════════════════════════
+document.addEventListener('firebaseReady', async () => {
+  db  = window._db;
+  fsH = window._fsHelpers;
+  document.getElementById('firebase-status').textContent = '● DB 연결됨';
+  document.getElementById('firebase-status').className = 'connected';
+
+  // Real-time listeners
+  const { collection, onSnapshot, query, orderBy } = fsH;
+
+  onSnapshot(query(collection(db,'projects'), orderBy('createdAt','asc')), snap => {
+    projects = snap.docs.map(d => ({ id: d.id, ...d.data(), tasks: d.data().tasks || [] }));
+    renderProjects();
+    updateStats();
+    refreshScheduleProjectSelect();
+  });
+
+  onSnapshot(query(collection(db,'schedules'), orderBy('date','asc')), snap => {
+    schedules = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    renderSchedules();
+  });
+});
+
+// ══════════════════════════════════════════
+//   HELPERS
+// ══════════════════════════════════════════
+function toast(msg, type='info'){
+  const el = document.createElement('div');
+  el.className = 'toast';
+  const icon = type==='success'?'✅':type==='error'?'❌':'ℹ️';
+  el.innerHTML = `<span>${icon}</span><span>${msg}</span>`;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(()=>el.remove(), 3200);
+}
+
+function openModal(id){ document.getElementById(id).classList.add('open'); }
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+
+function phaseColor(phase){
+  const m={'NDA 체결':'s-active','IM 검토':'s-due-dil','LOI 협상':'s-loi','Due Diligence':'s-due-dil',
+           'SPA 협상':'s-nego','Closing 준비':'s-nego','Closed':'s-closed','Hold':'s-hold'};
+  return m[phase]||'s-active';
+}
+
+function daysUntil(dateStr){
+  const today = new Date(); today.setHours(0,0,0,0);
+  const target = new Date(dateStr);
+  return Math.round((target - today)/(1000*60*60*24));
+}
+
+function fmtDate(dateStr){
+  if(!dateStr) return '';
+  const d = new Date(dateStr);
+  return d.toLocaleDateString('ko-KR',{month:'short',day:'numeric',weekday:'short'});
+}
+
+// ══════════════════════════════════════════
+//   PROJECTS
+// ══════════════════════════════════════════
+function renderProjects(){
+  const list = document.getElementById('project-list');
+  document.getElementById('proj-count').textContent = projects.length;
+  if(!projects.length){
+    list.innerHTML = `<div class="empty-state"><div class="empty-icon">📂</div><p>등록된 딜이 없습니다.<br/>위 버튼으로 새 딜을 추가하세요.</p></div>`;
+    return;
+  }
+  // Preserve open state
+  const openIds = [...document.querySelectorAll('.project-card.open')].map(el=>el.dataset.id);
+
+  list.innerHTML = projects.map(p => {
+    const pendingTasks = (p.tasks||[]).filter(t=>t.status!=='done').length;
+    const totalTasks   = (p.tasks||[]).length;
+    const doneCount    = totalTasks - pendingTasks;
+    const pct          = totalTasks ? Math.round(doneCount/totalTasks*100) : 0;
+    const isOpen       = openIds.includes(p.id);
+
+    const taskRows = (p.tasks||[]).map(t => {
+      const pClass = t.priority==='high'?'p-high':t.priority==='medium'?'p-medium':'p-low';
+      const statusMap = {todo:'📋',inprogress:'🔄',done:'✅',hold:'⏸'};
+      const dueStr = t.due ? `<span style="font-size:11px;color:var(--text-muted)"> · 마감 ${fmtDate(t.due)}</span>` : '';
+      const assignStr = t.assignee ? `<span style="font-size:11px;color:var(--text-muted)"> · ${t.assignee}</span>` : '';
+      return `
+        <tr>
+          <td>
+            <span class="priority-dot ${pClass}"></span>${t.item}
+            ${dueStr}${assignStr}
+          </td>
+          <td>
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+              <span>${statusMap[t.status]||'📋'} ${t.content}</span>
+              <div class="task-actions">
+                <button class="btn btn-ghost btn-icon btn-sm" onclick="editTask('${p.id}','${t.id}')" title="편집">✏️</button>
+                <button class="btn btn-danger btn-icon btn-sm" onclick="deleteTask('${p.id}','${t.id}')" title="삭제">🗑</button>
+              </div>
+            </div>
+          </td>
+        </tr>`;
+    }).join('');
+
+    const emptyTasks = !p.tasks||!p.tasks.length
+      ? `<tr><td colspan="2" style="text-align:center;color:var(--text-muted);padding:16px;font-size:12px">태스크가 없습니다. 추가해보세요.</td></tr>` : '';
+
+    return `
+      <div class="project-card ${isOpen?'open':''}" data-id="${p.id}">
+        <div class="project-header" onclick="toggleProject('${p.id}')">
+          <span class="project-status-dot ${phaseColor(p.phase)}"></span>
+          <div class="project-info">
+            <div class="project-name">${p.name}</div>
+            <div class="project-meta">${p.counterparty||'—'} · ${p.size||'규모 미입력'} · 담당: ${p.manager||'—'}</div>
+            <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+          </div>
+          <div class="project-badges">
+            <span class="badge badge-phase">${p.phase}</span>
+            ${pendingTasks>0?`<span class="badge badge-todo">${pendingTasks} 건</span>`:''}
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <button class="btn btn-ghost btn-icon btn-sm" onclick="event.stopPropagation();editProject('${p.id}')" title="딜 편집">✏️</button>
+            <button class="btn btn-danger btn-icon btn-sm" onclick="event.stopPropagation();deleteProject('${p.id}')" title="딜 삭제">🗑</button>
+            <span class="project-toggle">▾</span>
+          </div>
+        </div>
+        <div class="project-body">
+          <div class="task-toolbar">
+            <span style="font-size:12px;color:var(--text-muted);margin-right:auto">${totalTasks}개 태스크 · ${doneCount}개 완료 (${pct}%)</span>
+            <button class="btn btn-primary btn-sm" onclick="openAddTask('${p.id}')">＋ 태스크 추가</button>
+          </div>
+          <table class="task-table">
+            <thead><tr><th>📌 Item</th><th>📝 내용</th></tr></thead>
+            <tbody>${taskRows}${emptyTasks}</tbody>
+          </table>
+          ${p.note?`<div style="margin-top:10px;padding:10px 12px;background:var(--bg);border-radius:8px;font-size:12px;color:var(--text-muted)">📎 ${p.note}</div>`:''}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function toggleProject(id){
+  const el = document.querySelector(`.project-card[data-id="${id}"]`);
+  if(el) el.classList.toggle('open');
+}
+
+function updateStats(){
+  document.getElementById('stat-total').textContent  = projects.length;
+  document.getElementById('stat-active').textContent = projects.filter(p=>p.phase!=='Closed'&&p.phase!=='Hold').length;
+  const total = projects.reduce((a,p)=>a+(p.tasks||[]).filter(t=>t.status!=='done').length,0);
+  document.getElementById('stat-tasks').textContent  = total;
+}
+
+// ── SAVE PROJECT ──
+async function saveProject(){
+  if(!db){ toast('Firebase 연결 필요','error'); return; }
+  const id = document.getElementById('edit-project-id').value;
+  const data = {
+    name:         document.getElementById('p-name').value.trim(),
+    counterparty: document.getElementById('p-counterparty').value.trim(),
+    phase:        document.getElementById('p-phase').value,
+    size:         document.getElementById('p-size').value.trim(),
+    manager:      document.getElementById('p-manager').value.trim(),
+    note:         document.getElementById('p-note').value.trim(),
+  };
+  if(!data.name){ toast('딜 이름을 입력하세요','error'); return; }
+
+  try {
+    const { collection, addDoc, updateDoc, doc } = fsH;
+    if(id){
+      await updateDoc(doc(db,'projects',id), data);
+      toast('딜이 수정되었습니다','success');
+    } else {
+      await addDoc(collection(db,'projects'), { ...data, tasks:[], createdAt: Date.now() });
+      toast('새 딜이 추가되었습니다','success');
+    }
+    closeModal('modal-add-project');
+    clearProjectForm();
+  } catch(e){ toast('저장 실패: '+e.message,'error'); }
+}
+
+function clearProjectForm(){
+  ['edit-project-id','p-name','p-counterparty','p-size','p-manager','p-note'].forEach(id=>{
+    document.getElementById(id).value='';
+  });
+  document.getElementById('proj-modal-title').textContent = '📁 새 딜 추가';
+}
+
+function editProject(id){
+  const p = projects.find(x=>x.id===id); if(!p) return;
+  document.getElementById('edit-project-id').value   = p.id;
+  document.getElementById('p-name').value            = p.name||'';
+  document.getElementById('p-counterparty').value    = p.counterparty||'';
+  document.getElementById('p-phase').value           = p.phase||'NDA 체결';
+  document.getElementById('p-size').value            = p.size||'';
+  document.getElementById('p-manager').value         = p.manager||'';
+  document.getElementById('p-note').value            = p.note||'';
+  document.getElementById('proj-modal-title').textContent = '✏️ 딜 수정';
+  openModal('modal-add-project');
+}
+
+async function deleteProject(id){
+  if(!confirm('이 딜을 삭제하시겠습니까?')) return;
+  await fsH.deleteDoc(fsH.doc(db,'projects',id));
+  toast('딜이 삭제되었습니다','success');
+}
+
+// ══════════════════════════════════════════
+//   TASKS
+// ══════════════════════════════════════════
+function openAddTask(projectId){
+  document.getElementById('task-project-id').value = projectId;
+  document.getElementById('edit-task-id').value    = '';
+  document.getElementById('task-modal-title').textContent = '✅ 태스크 추가';
+  ['t-item','t-content','t-assignee'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('t-due').value      = '';
+  document.getElementById('t-priority').value = 'medium';
+  document.getElementById('t-status').value   = 'todo';
+  openModal('modal-add-task');
+}
+
+function editTask(projectId, taskId){
+  const p = projects.find(x=>x.id===projectId); if(!p) return;
+  const t = p.tasks.find(x=>x.id===taskId);     if(!t) return;
+  document.getElementById('task-project-id').value = projectId;
+  document.getElementById('edit-task-id').value    = taskId;
+  document.getElementById('t-item').value          = t.item||'';
+  document.getElementById('t-content').value       = t.content||'';
+  document.getElementById('t-assignee').value      = t.assignee||'';
+  document.getElementById('t-due').value           = t.due||'';
+  document.getElementById('t-priority').value      = t.priority||'medium';
+  document.getElementById('t-status').value        = t.status||'todo';
+  document.getElementById('task-modal-title').textContent = '✏️ 태스크 수정';
+  openModal('modal-add-task');
+}
+
+async function saveTask(){
+  if(!db){ toast('Firebase 연결 필요','error'); return; }
+  const projectId = document.getElementById('task-project-id').value;
+  const taskId    = document.getElementById('edit-task-id').value;
+  const item    = document.getElementById('t-item').value.trim();
+  const content = document.getElementById('t-content').value.trim();
+  if(!item||!content){ toast('항목명과 내용을 입력하세요','error'); return; }
+
+  const p = projects.find(x=>x.id===projectId); if(!p) return;
+  let tasks = [...(p.tasks||[])];
+
+  const taskData = {
+    id:       taskId || 'tk_'+Date.now(),
+    item, content,
+    priority: document.getElementById('t-priority').value,
+    assignee: document.getElementById('t-assignee').value.trim(),
+    due:      document.getElementById('t-due').value,
+    status:   document.getElementById('t-status').value,
+  };
+
+  if(taskId){
+    tasks = tasks.map(t => t.id===taskId ? taskData : t);
+  } else {
+    tasks.push(taskData);
+  }
+
+  try {
+    await fsH.updateDoc(fsH.doc(db,'projects',projectId), { tasks });
+    toast(taskId ? '태스크가 수정되었습니다' : '태스크가 추가되었습니다', 'success');
+    closeModal('modal-add-task');
+  } catch(e){ toast('저장 실패: '+e.message,'error'); }
+}
+
+async function deleteTask(projectId, taskId){
+  if(!confirm('이 태스크를 삭제하시겠습니까?')) return;
+  const p = projects.find(x=>x.id===projectId); if(!p) return;
+  const tasks = (p.tasks||[]).filter(t=>t.id!==taskId);
+  await fsH.updateDoc(fsH.doc(db,'projects',projectId), { tasks });
+  toast('태스크가 삭제되었습니다','success');
+}
+
+// ══════════════════════════════════════════
+//   SCHEDULES
+// ══════════════════════════════════════════
+function refreshScheduleProjectSelect(){
+  const sel = document.getElementById('s-project');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">— 선택 —</option>' +
+    projects.map(p=>`<option value="${p.id}" ${cur===p.id?'selected':''}>${p.name}</option>`).join('');
+}
+
+function renderSchedules(){
+  document.getElementById('sch-count').textContent = schedules.length;
+  const today = new Date(); today.setHours(0,0,0,0);
+  const weekLater = new Date(today); weekLater.setDate(weekLater.getDate()+7);
+
+  const week     = schedules.filter(s => {
+    const d = new Date(s.date); return d >= today && d <= weekLater;
+  });
+  const upcoming = schedules.filter(s => {
+    const d = new Date(s.date); return d > weekLater;
+  });
+  const past = schedules.filter(s => {
+    const d = new Date(s.date); return d < today;
+  });
+
+  document.getElementById('schedule-week').innerHTML =
+    week.length ? week.map(s=>schCard(s)).join('') :
+    `<div style="text-align:center;color:var(--text-muted);font-size:12px;padding:12px">이번 주 예정 일정이 없습니다</div>`;
+
+  document.getElementById('schedule-upcoming').innerHTML =
+    upcoming.map(s=>schCard(s)).join('') || '';
+
+  const lbl = document.getElementById('upcoming-label');
+  lbl.style.display = upcoming.length ? '' : 'none';
+}
+
+function schCard(s){
+  const days = daysUntil(s.date);
+  const isUrgent = days>=0 && days<=2;
+  const isSoon   = days>2 && days<=7;
+  const isPast   = days < 0;
+  const cls = isUrgent?'urgent':isSoon?'soon':'';
+  const daysLabel = isPast
+    ? `<span class="days-badge days-past">${Math.abs(days)}일 전</span>`
+    : days===0
+    ? `<span class="days-badge days-urgent">D-Day!</span>`
+    : `<span class="days-badge ${isUrgent?'days-urgent':isSoon?'days-soon':'days-ok'}">D-${days}</span>`;
+
+  const projName = s.project ? (projects.find(p=>p.id===s.project)||{}).name||'' : '';
+
+  return `
+    <div class="schedule-item ${cls} ${s.done?'done':''}">
+      <div class="sch-top">
+        <span class="sch-title">${s.title}</span>
+        ${daysLabel}
+      </div>
+      ${projName?`<div class="sch-project">🔗 ${projName}</div>`:''}
+      <div class="sch-date">📅 ${fmtDate(s.date)} ${s.time?'⏰ '+s.time:''} ${s.location?'📍 '+s.location:''}</div>
+      ${s.desc?`<div class="sch-desc">${s.desc}</div>`:''}
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <button class="btn btn-ghost btn-icon btn-sm" onclick="editSchedule('${s.id}')" title="편집">✏️</button>
+        <button class="btn btn-danger btn-icon btn-sm" onclick="deleteSchedule('${s.id}')" title="삭제">🗑</button>
+        <button class="btn btn-ghost btn-icon btn-sm" onclick="toggleDone('${s.id}')" title="완료 토글">${s.done?'↩️':'✅'}</button>
+      </div>
+    </div>`;
+}
+
+async function saveSchedule(){
+  if(!db){ toast('Firebase 연결 필요','error'); return; }
+  const id    = document.getElementById('edit-sch-id').value;
+  const title = document.getElementById('s-title').value.trim();
+  const date  = document.getElementById('s-date').value;
+  if(!title||!date){ toast('일정명과 날짜를 입력하세요','error'); return; }
+
+  const data = {
+    title, date,
+    time:     document.getElementById('s-time').value,
+    project:  document.getElementById('s-project').value,
+    desc:     document.getElementById('s-desc').value.trim(),
+    location: document.getElementById('s-location').value.trim(),
+    done:     false,
+  };
+
+  try {
+    const { collection, addDoc, updateDoc, doc } = fsH;
+    if(id){
+      await updateDoc(doc(db,'schedules',id), data);
+      toast('일정이 수정되었습니다','success');
+    } else {
+      await addDoc(collection(db,'schedules'), { ...data, createdAt: Date.now() });
+      toast('일정이 추가되었습니다','success');
+    }
+    closeModal('modal-add-schedule');
+    clearSchForm();
+  } catch(e){ toast('저장 실패: '+e.message,'error'); }
+}
+
+function clearSchForm(){
+  ['edit-sch-id','s-title','s-time','s-desc','s-location'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('s-date').value    = '';
+  document.getElementById('s-project').value = '';
+  document.getElementById('sch-modal-title').textContent = '📅 일정 추가';
+}
+
+function editSchedule(id){
+  const s = schedules.find(x=>x.id===id); if(!s) return;
+  document.getElementById('edit-sch-id').value  = s.id;
+  document.getElementById('s-title').value       = s.title||'';
+  document.getElementById('s-date').value        = s.date||'';
+  document.getElementById('s-time').value        = s.time||'';
+  document.getElementById('s-project').value     = s.project||'';
+  document.getElementById('s-desc').value        = s.desc||'';
+  document.getElementById('s-location').value    = s.location||'';
+  document.getElementById('sch-modal-title').textContent = '✏️ 일정 수정';
+  openModal('modal-add-schedule');
+}
+
+async function deleteSchedule(id){
+  if(!confirm('이 일정을 삭제하시겠습니까?')) return;
+  await fsH.deleteDoc(fsH.doc(db,'schedules',id));
+  toast('일정이 삭제되었습니다','success');
+}
+
+async function toggleDone(id){
+  const s = schedules.find(x=>x.id===id); if(!s) return;
+  await fsH.updateDoc(fsH.doc(db,'schedules',id), { done: !s.done });
+}
+
+// ── FULL SCHEDULE MODAL ──
+function openSchListModal(){
+  const body = document.getElementById('modal-sch-list-body');
+  if(!schedules.length){
+    body.innerHTML = `<div class="empty-state"><div class="empty-icon">📅</div><p>등록된 일정이 없습니다.</p></div>`;
+  } else {
+    const sorted = [...schedules].sort((a,b)=>a.date.localeCompare(b.date));
+    body.innerHTML = sorted.map(s => {
+      const days  = daysUntil(s.date);
+      const projName = s.project ? (projects.find(p=>p.id===s.project)||{}).name||'' : '';
+      const isPast = days < 0;
+      const dBadge = isPast
+        ? `<span class="days-badge days-past">${Math.abs(days)}일 전</span>`
+        : days===0
+        ? `<span class="days-badge days-urgent">D-Day</span>`
+        : `<span class="days-badge ${days<=2?'days-urgent':days<=7?'days-soon':'days-ok'}">D-${days}</span>`;
+      return `
+        <div class="sch-list-item ${s.done?'done':''}">
+          <div class="sch-list-left">
+            <div style="font-weight:700;font-size:13px">${s.title}</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:3px">
+              📅 ${fmtDate(s.date)} ${s.time?'⏰ '+s.time:''} ${s.location?'📍 '+s.location:''}
+            </div>
+            ${projName?`<div style="font-size:11px;color:var(--accent);margin-top:2px">🔗 ${projName}</div>`:''}
+            ${s.desc?`<div style="font-size:12px;color:var(--text-muted);margin-top:4px;line-height:1.5">${s.desc}</div>`:''}
+          </div>
+          <div class="sch-list-right">
+            ${dBadge}
+            <div style="display:flex;gap:4px;margin-top:4px">
+              <button class="btn btn-ghost btn-icon btn-sm" onclick="closeModal('modal-sch-list');editSchedule('${s.id}')">✏️</button>
+              <button class="btn btn-danger btn-icon btn-sm" onclick="deleteSchedule('${s.id}')">🗑</button>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+  }
+  openModal('modal-sch-list');
+}
+
+// ══════════════════════════════════════════
+//   OCR — GOOGLE CALENDAR PASTE
+// ══════════════════════════════════════════
+// Paste from clipboard (Ctrl+V)
+document.addEventListener('paste', e => {
+  const items = e.clipboardData.items;
+  for(const item of items){
+    if(item.type.startsWith('image/')){
+      const file = item.getAsFile();
+      runOCR(file);
+      break;
+    }
+  }
+});
+
+// Drag & drop
+const ocrZone = document.getElementById('ocr-zone');
+ocrZone.addEventListener('dragover',  e=>{ e.preventDefault(); ocrZone.classList.add('drag-over'); });
+ocrZone.addEventListener('dragleave', ()=> ocrZone.classList.remove('drag-over'));
+ocrZone.addEventListener('drop', e=>{
+  e.preventDefault(); ocrZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if(file && file.type.startsWith('image/')) runOCR(file);
+});
+
+function handleOCRFile(file){ if(file) runOCR(file); }
+
+async function runOCR(file){
+  const prog = document.getElementById('ocr-progress');
+  const fill = document.getElementById('ocr-fill');
+  const msg  = document.getElementById('ocr-msg');
+  prog.style.display = 'block';
+  fill.style.width   = '0%';
+  msg.textContent    = '이미지 분석 중…';
+
+  try {
+    const worker = await Tesseract.createWorker(['kor','eng'], 1, {
+      logger: m => {
+        if(m.status === 'recognizing text'){
+          const pct = Math.round(m.progress * 100);
+          fill.style.width = pct + '%';
+          msg.textContent  = `텍스트 인식 중… ${pct}%`;
+        }
+      }
+    });
+
+    const { data: { text } } = await worker.recognize(file);
+    await worker.terminate();
+
+    fill.style.width = '100%';
+    msg.textContent  = '✅ 인식 완료! 결과 검토 중…';
+
+    setTimeout(()=>{ prog.style.display='none'; }, 1500);
+    parseOCRText(text);
+  } catch(err){
+    prog.style.display = 'none';
+    toast('OCR 오류: '+err.message, 'error');
+  }
+}
+
+// ── PARSE OCR TEXT → SCHEDULE CANDIDATES ──
+function parseOCRText(text){
+  const lines  = text.split('\n').map(l=>l.trim()).filter(Boolean);
+  const events = [];
+
+  // 날짜 패턴들 (구글 캘린더 형식 대응)
+  const datePatterns = [
+    /(\d{4})[.\-\/](\d{1,2})[.\-\/](\d{1,2})/,   // 2025.03.19
+    /(\d{1,2})[.\-\/](\d{1,2})[.\-\/](\d{4})/,   // 19.03.2025
+    /(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일/,       // 2025년 3월 19일
+    /(\d{1,2})월\s*(\d{1,2})일/,                   // 3월 19일
+    /(월|화|수|목|금|토|일),?\s*(\d{1,2})/,         // 화, 19
+  ];
+  const timePattern   = /(\d{1,2}):(\d{2})\s*(AM|PM|오전|오후)?/i;
+  const curYear = new Date().getFullYear();
+  const curMonth= new Date().getMonth()+1;
+
+  let curDate = '';
+  for(let i=0; i<lines.length; i++){
+    const line = lines[i];
+    let matched = false;
+
+    // Check date
+    for(const pat of datePatterns){
+      const m = line.match(pat);
+      if(m){
+        if(pat === datePatterns[4]){
+          // 요일,일 형식
+          curDate = `${curYear}-${String(curMonth).padStart(2,'0')}-${String(m[2]).padStart(2,'0')}`;
+        } else if(pat === datePatterns[3]){
+          // 월 일 형식
+          curDate = `${curYear}-${String(m[1]).padStart(2,'0')}-${String(m[2]).padStart(2,'0')}`;
+        } else if(pat === datePatterns[0]){
+          curDate = `${m[1]}-${String(m[2]).padStart(2,'0')}-${String(m[3]).padStart(2,'0')}`;
+        } else if(pat === datePatterns[1]){
+          curDate = `${m[3]}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`;
+        } else if(pat === datePatterns[2]){
+          curDate = `${m[1]}-${String(m[2]).padStart(2,'0')}-${String(m[3]).padStart(2,'0')}`;
+        }
+        matched = true;
+        break;
+      }
+    }
+
+    // Check time + event title on same or next line
+    const timeMatch = line.match(timePattern);
+    if(timeMatch && curDate){
+      let hour = parseInt(timeMatch[1]);
+      const min = timeMatch[2];
+      const ampm = (timeMatch[3]||'').toLowerCase();
+      if((ampm==='pm'||ampm==='오후') && hour<12) hour+=12;
+      if((ampm==='am'||ampm==='오전') && hour===12) hour=0;
+      const timeStr = `${String(hour).padStart(2,'0')}:${min}`;
+
+      // Title: rest of line after time, or next line
+      let title = line.replace(timePattern,'').trim();
+      if(!title && i+1<lines.length) title = lines[i+1];
+      title = title.replace(/^\W+/,'').trim();
+
+      if(title.length > 1 && !/^\d+$/.test(title)){
+        events.push({ date: curDate, time: timeStr, title, desc:'', selected: true });
+      }
+    } else if(curDate && !matched && line.length>2 && !/^\d+$/.test(line)){
+      // Non-date/time text while we have a current date → potential event
+      if(!/^[\d:]+$/.test(line) && line.length > 3){
+        // Look if next lines contain time
+        const nextTime = (lines[i+1]||'').match(timePattern);
+        if(!nextTime){
+          events.push({ date: curDate, time:'', title: line, desc:'', selected: true });
+        }
+      }
+    }
+  }
+
+  if(!events.length){
+    toast('일정을 자동 인식하지 못했습니다. 직접 입력해 주세요.', 'error');
+    return;
+  }
+
+  // Deduplicate
+  const unique = events.filter((v,i,a)=>a.findIndex(x=>x.date===v.date&&x.title===v.title)===i);
+  showOCRResult(unique);
+}
+
+function showOCRResult(events){
+  const container = document.getElementById('ocr-events-list');
+  container.innerHTML = events.map((ev,i)=>`
+    <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:10px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+        <input type="checkbox" id="ocr-chk-${i}" checked style="width:16px;height:16px;accent-color:var(--accent)"/>
+        <strong style="font-size:13px">인식된 일정 #${i+1}</strong>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">일정명</label>
+          <input class="form-control" id="ocr-title-${i}" value="${ev.title}"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">날짜</label>
+          <input class="form-control" type="date" id="ocr-date-${i}" value="${ev.date}"/>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">시간</label>
+          <input class="form-control" type="time" id="ocr-time-${i}" value="${ev.time}"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">관련 딜</label>
+          <select class="form-control" id="ocr-proj-${i}">
+            <option value="">— 선택 —</option>
+            ${projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">메모</label>
+        <input class="form-control" id="ocr-desc-${i}" value="${ev.desc}" placeholder="추가 메모"/>
+      </div>
+    </div>`).join('');
+
+  window._ocrCount = events.length;
+  openModal('modal-ocr-result');
+}
+
+async function saveOCREvents(){
+  if(!db){ toast('Firebase 연결 필요','error'); return; }
+  const n = window._ocrCount || 0;
+  let saved = 0;
+  const { collection, addDoc } = fsH;
+
+  for(let i=0; i<n; i++){
+    const chk = document.getElementById(`ocr-chk-${i}`);
+    if(!chk || !chk.checked) continue;
+    const title = document.getElementById(`ocr-title-${i}`).value.trim();
+    const date  = document.getElementById(`ocr-date-${i}`).value;
+    if(!title || !date) continue;
+
+    await addDoc(collection(db,'schedules'),{
+      title,
+      date,
+      time:     document.getElementById(`ocr-time-${i}`).value,
+      project:  document.getElementById(`ocr-proj-${i}`).value,
+      desc:     document.getElementById(`ocr-desc-${i}`).value.trim(),
+      location: '',
+      done:     false,
+      createdAt: Date.now(),
+    });
+    saved++;
+  }
+
+  toast(`${saved}개 일정이 저장되었습니다`, 'success');
+  closeModal('modal-ocr-result');
+}
+
+// ══════════════════════════════════════════
+//   CLOSE MODAL ON OVERLAY CLICK
+// ══════════════════════════════════════════
+document.querySelectorAll('.modal-overlay').forEach(el=>{
+  el.addEventListener('click', e=>{
+    if(e.target === el) el.classList.remove('open');
+  });
+});
+</script>
+</body>
+</html>
